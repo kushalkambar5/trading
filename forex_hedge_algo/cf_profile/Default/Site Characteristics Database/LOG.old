@@ -1,2 +1,3 @@
-2026/06/25-19:59:12.525 61a8 Creating DB E:\Trading\forex_hedge_algo\cf_profile\Default\Site Characteristics Database since it was missing.
-2026/06/25-19:59:12.542 61a8 Reusing MANIFEST E:\Trading\forex_hedge_algo\cf_profile\Default\Site Characteristics Database/MANIFEST-000001
+2026/06/26-01:18:02.408 43cc Reusing MANIFEST E:\Trading\forex_hedge_algo\cf_profile\Default\Site Characteristics Database/MANIFEST-000001
+2026/06/26-01:18:02.409 43cc Recovering log #3
+2026/06/26-01:18:02.409 43cc Reusing old log E:\Trading\forex_hedge_algo\cf_profile\Default\Site Characteristics Database/000003.log 

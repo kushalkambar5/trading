@@ -180,3 +180,75 @@ def close_position(position):
         f"close {symbol} #{position.ticket} failed: retcode={last_result.retcode} "
         f"({last_result.comment})"
     )
+
+
+# --------------------------------------------------------------------------- #
+# Pip Value and Volatility Calculations
+# --------------------------------------------------------------------------- #
+def get_pip_size(symbol: str) -> float:
+    """Get the size of 1 pip for the given symbol."""
+    info = mt5.symbol_info(symbol)
+    if info is None:
+        return 0.0001
+    digits = info.digits
+    point = info.point
+    if digits in (3, 5):
+        return 10 * point
+    elif digits in (2, 4):
+        return point
+    else:
+        if digits >= 5:
+            return 0.0001
+        elif digits >= 3:
+            return 0.01
+        else:
+            return point
+
+
+def get_pip_value(symbol: str) -> float:
+    """Get the dollar/account currency value of 1 pip for 1 standard lot."""
+    info = mt5.symbol_info(symbol)
+    if info is None:
+        return 0.0
+    pip_size = get_pip_size(symbol)
+    tick_size = info.trade_tick_size
+    tick_value = info.trade_tick_value
+    if tick_size == 0 or tick_value is None:
+        return 0.0
+    return tick_value * (pip_size / tick_size)
+
+
+def calculate_atr(symbol: str, timeframe_str: str, period: int = 14) -> float | None:
+    """Calculate the standard Wilder's Average True Range (ATR) in price units."""
+    tf_map = {
+        "5min": mt5.TIMEFRAME_M5,
+        "15min": mt5.TIMEFRAME_M15,
+        "hourly": mt5.TIMEFRAME_H1,
+        "4h": mt5.TIMEFRAME_H4,
+        "daily": mt5.TIMEFRAME_D1,
+    }
+    tf = tf_map.get(timeframe_str)
+    if tf is None:
+        return None
+
+    # Fetch period + 1 rates to calculate TRs
+    rates = mt5.copy_rates_from_pos(symbol, tf, 0, period + 1)
+    if rates is None or len(rates) < period + 1:
+        return None
+
+    # Calculate True Ranges
+    tr_list = []
+    for i in range(1, len(rates)):
+        high = rates[i]['high']
+        low = rates[i]['low']
+        prev_close = rates[i-1]['close']
+        tr = max(high - low, abs(high - prev_close), abs(low - prev_close))
+        tr_list.append(tr)
+
+    # Wilder's Smoothing for ATR
+    atr = sum(tr_list[:period]) / period
+    for i in range(period, len(tr_list)):
+        atr = (atr * (period - 1) + tr_list[i]) / period
+
+    return atr
+

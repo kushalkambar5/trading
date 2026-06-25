@@ -177,33 +177,87 @@ def run(timeframe: str, direction: str, lot: float, df: pd.DataFrame,
         sys.exit("ERROR: no negatively-correlated pair could be mapped to tradable symbols.")
 
     a, b, corr, sa, sb = chosen
+
+    # Volatility and Pip-Value Sizing Calculations
+    atr_a = trader.calculate_atr(sa, timeframe)
+    atr_b = trader.calculate_atr(sb, timeframe)
+
+    if atr_a is None or atr_b is None:
+        print(f"  WARNING: Could not fetch ATR for both symbols. Falling back to equal lot sizes.")
+        atr_pips_a, atr_pips_b = 0.0, 0.0
+        pip_val_a, pip_val_b = 0.0, 0.0
+        expected_impact_a, expected_impact_b = 0.0, 0.0
+        ratio = 1.0
+        lots_a = lot
+        lots_b = lot
+        norm_lots_a = trader.normalize_volume(sa, lot)
+        norm_lots_b = trader.normalize_volume(sb, lot)
+    else:
+        pip_size_a = trader.get_pip_size(sa)
+        pip_size_b = trader.get_pip_size(sb)
+        pip_val_a = trader.get_pip_value(sa)
+        pip_val_b = trader.get_pip_value(sb)
+
+        atr_pips_a = atr_a / pip_size_a
+        atr_pips_b = atr_b / pip_size_b
+
+        expected_impact_a = atr_pips_a * pip_val_a
+        expected_impact_b = atr_pips_b * pip_val_b
+
+        ratio = expected_impact_a / expected_impact_b if expected_impact_b > 0 else 1.0
+        lots_a = lot
+        lots_b = lot * ratio
+
+        norm_lots_a = trader.normalize_volume(sa, lots_a)
+        norm_lots_b = trader.normalize_volume(sb, lots_b)
+
     print("\n" + "=" * 60)
     print(f"  Timeframe        : {timeframe}  (hold {hold} s)")
     print(f"  Most -corr pair  : {a} / {b}   correlation = {corr}")
     print(f"  Broker symbols   : {sa} , {sb}")
     print(f"  Direction        : {direction.upper()}  "
           f"({'BUY' if direction == 'long' else 'SELL'} both)")
-    print(f"  Lot per symbol   : {lot}")
     print(f"  Mode             : {'DRY-RUN (no orders)' if dry_run else 'LIVE'}")
     print("=" * 60)
+
+    if atr_a is not None and atr_b is not None:
+        print("  Financial Weight & Volatility Balancing:")
+        print("  " + "-" * 56)
+        print(f"  Symbol                  {sa:<15} {sb:<15}")
+        print("  " + "-" * 56)
+        print(f"  ATR ({timeframe:<5})             {atr_a:<15.6f} {atr_b:<15.6f}")
+        print(f"  ATR (pips)              {atr_pips_a:<15.2f} {atr_pips_b:<15.2f}")
+        print(f"  Pip Value (1 Lot)       ${pip_val_a:<14.2f} ${pip_val_b:<14.2f}")
+        print(f"  Expected Impact (1 Lot) ${expected_impact_a:<14.2f} ${expected_impact_b:<14.2f}")
+        print("  " + "-" * 56)
+        print(f"  Target Lot / Ratio      {lot:<15.2f} {ratio:<15.3f} (ratio)")
+        print(f"  Calculated Lots         {lots_a:<15.2f} {lots_b:<15.2f}")
+        print(f"  Normalized Lots         {norm_lots_a:<15.2f} {norm_lots_b:<15.2f}")
+        expected_wt_a = norm_lots_a * expected_impact_a
+        expected_wt_b = norm_lots_b * expected_impact_b
+        print(f"  Expected Financial Wt   ${expected_wt_a:<14.2f} ${expected_wt_b:<14.2f}")
+        print("=" * 60)
+    else:
+        print(f"  Lot per symbol   : {norm_lots_a} (Equal sizing fallback)")
+        print("=" * 60)
 
     if not ask_yes_no("Proceed?"):
         trader.shutdown()
         sys.exit("Aborted by user.")
 
     if dry_run:
-        print(f"\n[DRY-RUN] Would {direction} {lot} {sa} and {lot} {sb}, "
+        print(f"\n[DRY-RUN] Would {direction} {norm_lots_a} {sa} and {norm_lots_b} {sb}, "
               f"hold {hold}s, then close both.")
         trader.shutdown()
         return
 
     # --- open both legs; roll back leg 1 if leg 2 fails ---------------------
     try:
-        r1 = trader.open_position(sa, direction, lot)
+        r1 = trader.open_position(sa, direction, norm_lots_a)
         print(f"  Opened {sa}: {('BUY' if direction=='long' else 'SELL')} "
               f"{r1.volume} @ {r1.price}  (deal #{r1.deal})")
         try:
-            r2 = trader.open_position(sb, direction, lot)
+            r2 = trader.open_position(sb, direction, norm_lots_b)
             print(f"  Opened {sb}: {('BUY' if direction=='long' else 'SELL')} "
                   f"{r2.volume} @ {r2.price}  (deal #{r2.deal})")
         except Exception as e:
